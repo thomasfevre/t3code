@@ -17,6 +17,7 @@ import {
   type ProjectId,
   type ProjectIconOverride,
   type ProjectScript,
+  type OrchestrationV2NotificationResolution,
   type ProviderApprovalDecision,
   type ProviderInteractionMode,
   type ProviderUserInputAnswers,
@@ -25,6 +26,7 @@ import {
   type RuntimeRequestId,
   type ThreadId,
   type ThreadEnvMode,
+  type TurnItemId,
   type UploadChatAttachment,
 } from "@t3tools/contracts";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
@@ -117,6 +119,11 @@ export interface VisitThreadInput extends ThreadCommandInput {
 }
 
 export type MarkThreadUnreadInput = ThreadCommandInput;
+
+export interface ResolveExternalNotificationInput extends ThreadCommandInput {
+  readonly turnItemId: TurnItemId;
+  readonly resolution: OrchestrationV2NotificationResolution;
+}
 
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecoveryUpdate | null;
@@ -551,6 +558,18 @@ export const markThreadUnread = Effect.fn("EnvironmentCommands.markThreadUnread"
     type: "thread.mark-unread",
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
+  });
+});
+
+export const resolveExternalNotification = Effect.fn(
+  "EnvironmentCommands.resolveExternalNotification",
+)(function* (input: ResolveExternalNotificationInput) {
+  return yield* dispatch({
+    type: "thread.external-notification.resolve",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    turnItemId: input.turnItemId,
+    resolution: input.resolution,
   });
 });
 
