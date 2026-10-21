@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import { NodeId, RunAttemptId, TrimmedNonEmptyString } from "./index.ts";
 import {
   latestProviderTurnForAttempt,
+  OrchestrationV2Command,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderThreadJson,
@@ -495,6 +496,50 @@ describe("background work kinds from older or newer servers", () => {
       storedNotification({ kind: "workflow", workflowId: "wf-1" }),
     );
     expect(item).toMatchObject({ type: "notification", source: { kind: "background_task" } });
+  });
+
+  it("keeps an external notification's agent, title, body, tag and resolution", () => {
+    const stored = storedNotification({ kind: "external", agent: "Watchdog" });
+    const item = decodeOrchestrationV2TurnItemJson({
+      ...stored,
+      title: "Skipped tests",
+      body: "Two suites did not run.",
+      tag: "Heads up",
+      resolution: "asked",
+    });
+    expect(item).toMatchObject({
+      source: { kind: "external", agent: "Watchdog" },
+      title: "Skipped tests",
+      body: "Two suites did not run.",
+      tag: "Heads up",
+      resolution: "asked",
+    });
+    expect(decodeOrchestrationV2TurnItemJson(encodeOrchestrationV2TurnItemJson(item))).toEqual(
+      item,
+    );
+  });
+
+  it("lets a client resolve an external notification but never post one", () => {
+    const decodeCommand = Schema.decodeUnknownSync(OrchestrationV2Command);
+    expect(
+      decodeCommand({
+        type: "thread.external-notification.resolve",
+        commandId: "command-1",
+        threadId: "thread-1",
+        turnItemId: "item-1",
+        resolution: "acknowledged",
+      }),
+    ).toMatchObject({ resolution: "acknowledged" });
+    expect(() =>
+      decodeCommand({
+        type: "thread.external-notification.post",
+        commandId: "command-2",
+        threadId: "thread-1",
+        turnItemId: "item-2",
+        agent: "Watchdog",
+        summary: "Hello",
+      }),
+    ).toThrow();
   });
 
   it("decodes rosters stored before kinds existed, and kinds from a newer server, as generic tasks", () => {

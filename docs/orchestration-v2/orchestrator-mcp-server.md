@@ -456,7 +456,9 @@ thread's agent. It needs a client that may write, like the other mutating
 tools, and `clientRequestId` is required: the notification id derives from it.
 The user answers from the composer strip (`acknowledged`, `dismissed` or
 `asked`) through the `thread.external-notification.resolve` command, and the
-answer shows as `resolution` on the item in `t3_thread_read`.
+answer shows as a `[resolution: ...]` line on the notification item in
+`t3_thread_read` with `view: "activity"`. The target thread's runtime and
+interaction modes do not limit the caller, since nothing reaches its agent.
 
 ### `t3_thread_notification_resolve`
 

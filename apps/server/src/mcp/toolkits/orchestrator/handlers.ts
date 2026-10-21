@@ -149,23 +149,21 @@ const handlers = {
         return yield* service.interruptThread(scope, input);
       }),
   ),
-  t3_thread_notify: McpToolAccess.writesThreads(
-    (input) => [input.threadId],
-    (input) =>
-      Effect.gen(function* () {
-        const scope = yield* McpInvocationContext.McpInvocationContext;
-        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        return yield* service.notifyThread(scope, input);
-      }),
+  // A notification wakes no agent, so the target's modes do not limit the caller; operate
+  // access is what these need.
+  t3_thread_notify: McpToolAccess.writesWithCapability((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.notifyThread(scope, input);
+    }),
   ),
-  t3_thread_notification_resolve: McpToolAccess.writesThreads(
-    (input) => [input.threadId],
-    (input) =>
-      Effect.gen(function* () {
-        const scope = yield* McpInvocationContext.McpInvocationContext;
-        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        return yield* service.resolveThreadNotification(scope, input);
-      }),
+  t3_thread_notification_resolve: McpToolAccess.writesWithCapability((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.resolveThreadNotification(scope, input);
+    }),
   ),
 } satisfies McpToolAccess.Handlers<typeof OrchestratorToolkit.tools>;
 

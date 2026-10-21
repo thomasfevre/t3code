@@ -24,7 +24,7 @@ function ExternalNotificationStrip(props: {
   const line = item.tag?.trim() ? `${item.tag.trim()} · ${item.summary}` : item.summary;
   return (
     <>
-      <ComposerBanner.Row layout="wrap-actions" data-external-notification="true">
+      <ComposerBanner.Row layout="inline" data-external-notification="true">
         <ComposerBanner.Icon className="h-(--composer-banner-icon-column) self-start [&>svg]:size-3.5 bg-transparent">
           <LightbulbIcon aria-hidden="true" />
         </ComposerBanner.Icon>
@@ -55,7 +55,7 @@ function ExternalNotificationStrip(props: {
         </ComposerBanner.Actions>
       </ComposerBanner.Row>
       {expanded && hasDetails ? (
-        <ComposerBanner.Children>
+        <ComposerBanner.Children className="ps-(--composer-banner-icon-column) pb-3">
           {item.title?.trim() ? <p className="font-medium">{item.title.trim()}</p> : null}
           {item.body?.trim() ? <ChatMarkdown text={item.body} cwd={props.cwd} /> : null}
         </ComposerBanner.Children>

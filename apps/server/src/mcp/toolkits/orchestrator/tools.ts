@@ -279,7 +279,7 @@ const ThreadInterruptTool = Tool.make("t3_thread_interrupt", {
 
 const ThreadNotifyTool = Tool.make("t3_thread_notify", {
   description:
-    "Post an external notification on a T3 thread: a short strip above the composer with an optional title and markdown body, shown to the user. It is not a message: it creates no turn, does not wake or steer the thread's agent, and the agent does not see it unless the user asks about it in chat. Needs operate access. summary is one short line; agent names you. The user can acknowledge, dismiss, or ask about it in chat; read that outcome from the item's resolution in t3_thread_read. clientRequestId is required: a retry with the same value returns the same notificationId and posts nothing twice.",
+    "Post an external notification on a T3 thread: a short strip above the composer with an optional title and markdown body, shown to the user. It is not a message: it creates no turn, does not wake or steer the thread's agent, and the agent does not see it unless the user asks about it in chat. Needs operate access. summary is one short line; agent names you. The user can acknowledge, dismiss, or ask about it in chat; read that outcome from the resolution line of the notification item in t3_thread_read with view='activity'. clientRequestId is required: a retry with the same value returns the same notificationId and posts nothing twice.",
   parameters: OrchestratorMcpThreadNotifyInput,
   success: OrchestratorMcpThreadNotifyResult,
   failure: OrchestratorMcpFailure,
