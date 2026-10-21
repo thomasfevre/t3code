@@ -445,6 +445,24 @@ Without `runId`, it selects the newest interruptible run. A terminal run is
 returned unchanged, and a thread with no active provider turn returns
 `no_active_run`.
 
+### `t3_thread_notify`
+
+Posts an external notification on a thread: a `notification` turn item whose
+source is `{ kind: "external", agent }`, with `summary`, optional `title`,
+`body` (markdown) and `tag`. It is recorded through the server-only
+`thread.external-notification.post` command, so no client can send it over the
+WebSocket. It creates no message and no run, and does not wake or steer the
+thread's agent. It needs a client that may write, like the other mutating
+tools, and `clientRequestId` is required: the notification id derives from it.
+The user answers from the composer strip (`acknowledged`, `dismissed` or
+`asked`) through the `thread.external-notification.resolve` command, and the
+answer shows as `resolution` on the item in `t3_thread_read`.
+
+### `t3_thread_notification_resolve`
+
+Sets the resolution of an external notification from outside the UI. The first
+resolution stands; a later one returns without changing it.
+
 ## Delegated Task Lifecycle
 
 The MCP server is a command ingress into V2. It does not call provider adapters

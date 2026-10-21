@@ -686,6 +686,82 @@ it.effect.each(["t3_thread_interrupt", "t3_workflow_stop"])(
     ),
 );
 
+it.effect("only an operating client posts an external notification, as a thread-level item", () => {
+  const posted: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (access: McpInvocationContext.McpClientCaller["access"]) =>
+      server
+        .callTool({
+          name: "t3_thread_notify",
+          arguments: {
+            threadId: "notify-thread",
+            agent: "Watchdog",
+            summary: "Tests were skipped.",
+            title: "Skipped tests",
+            clientRequestId: "request-1",
+          },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope(access)),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const refused = yield* call("read-only");
+    expect(declaredFailure(refused)).toMatchObject({ code: "capability_denied" });
+    expect(posted).toEqual([]);
+
+    const accepted = yield* call("auto");
+    expect(accepted.isError).toBe(false);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({
+      type: "thread.external-notification.post",
+      threadId: "notify-thread",
+      agent: "Watchdog",
+      summary: "Tests were skipped.",
+      title: "Skipped tests",
+    });
+    expect(accepted.structuredContent).toMatchObject({
+      threadId: "notify-thread",
+      notificationId: (posted[0] as { readonly turnItemId: string }).turnItemId,
+    });
+  }).pipe(
+    Effect.provide(
+      layerOrchestratorToolkit.pipe(
+        Layer.provideMerge(McpServer.McpServer.layer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) =>
+              Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
+            getProjectThreadRecords: () =>
+              Effect.succeed({
+                thread: {
+                  id: ThreadId.make("notify-thread"),
+                  projectId: "project-a",
+                  runtimeMode: "auto",
+                  interactionMode: "default",
+                  deletedAt: null,
+                },
+                runs: [],
+              } as never),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                posted.push(command);
+                return { sequence: 1 } as never;
+              }),
+          }),
+        ),
+        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
+        Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
+        Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
+        Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
+        Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
+      ),
+    ),
+  );
+});
+
 it.effect("discovers workflow stop targets and requires orchestration capability", () => {
   const threadId = ThreadId.make("workflow-parent");
   const shell = McpToolAccessTestkit.liveThreadShell(threadId);

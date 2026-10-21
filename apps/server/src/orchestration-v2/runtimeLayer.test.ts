@@ -5204,6 +5204,102 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
   );
 });
 
+it.layer(layerSharedApplicationDataPlaneTest)("external notifications", (it) => {
+  it.effect("posts a thread-level item that wakes nothing and keeps the first resolution", () =>
+    Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectId = ProjectId.make("runtime-layer-external-notification-project");
+      const threadId = ThreadId.make("runtime-layer-external-notification-thread");
+      const turnItemId = TurnItemId.make("runtime-layer-external-notification-item");
+      yield* projects.create({
+        commandId: CommandId.make("runtime-layer-external-notification-project-create"),
+        projectId,
+        title: "External notifications",
+        workspaceRoot: "/tmp/runtime-layer-external-notification-project",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("runtime-layer-external-notification-create"),
+        threadId,
+        projectId,
+        title: "External notification thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const post = {
+        type: "thread.external-notification.post",
+        commandId: CommandId.make("runtime-layer-external-notification-post"),
+        threadId,
+        turnItemId,
+        agent: "Watchdog",
+        summary: "Tests were skipped.",
+        title: "Skipped tests",
+        body: "Two suites did not run.",
+        tag: "Heads up",
+      } as const;
+      yield* orchestrator.dispatch(post);
+      // Reposting the same item id must not add a second item.
+      yield* orchestrator.dispatch({
+        ...post,
+        commandId: CommandId.make("runtime-layer-external-notification-post-retry"),
+      });
+
+      const posted = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(posted.runs, []);
+      assert.deepEqual(posted.messages, []);
+      const items = posted.turnItems.filter((item) => item.type === "notification");
+      assert.lengthOf(items, 1);
+      const [item] = items;
+      assert.strictEqual(item?.runId, null);
+      assert.strictEqual(item?.title, "Skipped tests");
+      assert.deepEqual(item?.type === "notification" ? item.source : undefined, {
+        kind: "external",
+        agent: "Watchdog",
+      });
+      assert.strictEqual(item?.type === "notification" ? item.resolution : "x", undefined);
+
+      yield* orchestrator.dispatch({
+        type: "thread.external-notification.resolve",
+        commandId: CommandId.make("runtime-layer-external-notification-resolve"),
+        threadId,
+        turnItemId,
+        resolution: "acknowledged",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.external-notification.resolve",
+        commandId: CommandId.make("runtime-layer-external-notification-resolve-again"),
+        threadId,
+        turnItemId,
+        resolution: "dismissed",
+      });
+      const resolved = (yield* orchestrator.getThreadProjection(threadId)).turnItems.find(
+        (candidate) => candidate.id === turnItemId,
+      );
+      assert.strictEqual(
+        resolved?.type === "notification" ? resolved.resolution : undefined,
+        "acknowledged",
+      );
+
+      const missing = yield* orchestrator
+        .dispatch({
+          type: "thread.external-notification.resolve",
+          commandId: CommandId.make("runtime-layer-external-notification-resolve-missing"),
+          threadId,
+          turnItemId: TurnItemId.make("runtime-layer-external-notification-missing"),
+          resolution: "dismissed",
+        })
+        .pipe(Effect.flip);
+      assert.instanceOf(missing, Orchestrator.OrchestratorDispatchError);
+    }),
+  );
+});
+
 it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("compact PR events", (it) => {
   it.effect("persists only the changed PR link and replays it without losing other links", () =>
     Effect.gen(function* () {

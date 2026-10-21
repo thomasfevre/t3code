@@ -34,6 +34,7 @@ import { ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
+  OrchestrationV2NotificationResolution,
   OrchestrationV2RunStatus,
   OrchestrationV2TurnItemStatus,
 } from "./orchestrationV2.ts";
@@ -488,6 +489,44 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
   delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
 });
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
+
+export const OrchestratorMcpThreadNotifyInput = Schema.Struct({
+  threadId: ThreadId,
+  agent: TrimmedNonEmptyString.check(Schema.isMaxLength(100)).annotate({
+    description: "Display name of the outside agent posting the notification.",
+  }),
+  summary: TrimmedNonEmptyString.check(Schema.isMaxLength(500)).annotate({
+    description: "One short line shown in the strip above the composer.",
+  }),
+  title: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+  body: Schema.optional(Schema.String.check(Schema.isMaxLength(20_000))),
+  tag: Schema.optional(Schema.String.check(Schema.isMaxLength(50))),
+  clientRequestId: OrchestratorMcpClientRequestId,
+});
+export type OrchestratorMcpThreadNotifyInput = typeof OrchestratorMcpThreadNotifyInput.Type;
+
+export const OrchestratorMcpThreadNotifyResult = Schema.Struct({
+  threadId: ThreadId,
+  notificationId: TurnItemId,
+});
+export type OrchestratorMcpThreadNotifyResult = typeof OrchestratorMcpThreadNotifyResult.Type;
+
+export const OrchestratorMcpThreadNotificationResolveInput = Schema.Struct({
+  threadId: ThreadId,
+  notificationId: TurnItemId,
+  resolution: OrchestrationV2NotificationResolution,
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+});
+export type OrchestratorMcpThreadNotificationResolveInput =
+  typeof OrchestratorMcpThreadNotificationResolveInput.Type;
+
+export const OrchestratorMcpThreadNotificationResolveResult = Schema.Struct({
+  threadId: ThreadId,
+  notificationId: TurnItemId,
+  resolution: OrchestrationV2NotificationResolution,
+});
+export type OrchestratorMcpThreadNotificationResolveResult =
+  typeof OrchestratorMcpThreadNotificationResolveResult.Type;
 
 export const OrchestratorMcpThreadWaitInput = Schema.Struct({
   threadId: ThreadId,

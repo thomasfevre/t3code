@@ -24,6 +24,10 @@ import {
   OrchestratorMcpThreadListInput,
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadReadInput,
+  OrchestratorMcpThreadNotificationResolveInput,
+  OrchestratorMcpThreadNotificationResolveResult,
+  OrchestratorMcpThreadNotifyInput,
+  OrchestratorMcpThreadNotifyResult,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendInput,
   OrchestratorMcpThreadSendResult,
@@ -273,6 +277,32 @@ const ThreadInterruptTool = Tool.make("t3_thread_interrupt", {
   .annotate(Tool.Title, "Interrupt a T3 thread")
   .annotate(Tool.Destructive, true);
 
+const ThreadNotifyTool = Tool.make("t3_thread_notify", {
+  description:
+    "Post an external notification on a T3 thread: a short strip above the composer with an optional title and markdown body, shown to the user. It is not a message: it creates no turn, does not wake or steer the thread's agent, and the agent does not see it unless the user asks about it in chat. Needs operate access. summary is one short line; agent names you. The user can acknowledge, dismiss, or ask about it in chat; read that outcome from the item's resolution in t3_thread_read. clientRequestId is required: a retry with the same value returns the same notificationId and posts nothing twice.",
+  parameters: OrchestratorMcpThreadNotifyInput,
+  success: OrchestratorMcpThreadNotifyResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Notify a T3 thread")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+const ThreadNotificationResolveTool = Tool.make("t3_thread_notification_resolve", {
+  description:
+    "Set how an external notification was answered: acknowledged, dismissed, or asked. Normally the user does this from the strip; use it when the answer happened elsewhere. Needs operate access.",
+  parameters: OrchestratorMcpThreadNotificationResolveInput,
+  success: OrchestratorMcpThreadNotificationResolveResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Resolve a T3 thread notification")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
 export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
   DelegateTaskTool,
@@ -291,4 +321,6 @@ export const OrchestratorToolkit = Toolkit.make(
   ThreadSendTool,
   ThreadWaitTool,
   ThreadInterruptTool,
+  ThreadNotifyTool,
+  ThreadNotificationResolveTool,
 );

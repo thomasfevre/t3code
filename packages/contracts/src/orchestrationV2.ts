@@ -1074,17 +1074,31 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
     Schema.Struct({ kind: Schema.Literal("monitor") }),
     Schema.Struct({ kind: Schema.Literal("background_task") }),
     Schema.Struct({ kind: Schema.Literal("system") }),
+    Schema.Struct({ kind: Schema.Literal("external"), agent: TrimmedNonEmptyString }),
   ],
   (kind) => Schema.Struct({ kind }),
   () => ({ kind: "background_task" }),
 );
 export type OrchestrationV2NotificationSource = typeof OrchestrationV2NotificationSource.Type;
 
+/** How the user answered an external notification; absent while it is open. */
+export const OrchestrationV2NotificationResolution = Schema.Literals([
+  "acknowledged",
+  "dismissed",
+  "asked",
+]);
+export type OrchestrationV2NotificationResolution =
+  typeof OrchestrationV2NotificationResolution.Type;
+
 export const OrchestrationV2Notification = Schema.Struct({
   source: OrchestrationV2NotificationSource,
   outcome: Schema.Literals(["completed", "failed", "cancelled", "updated", "unknown"]),
   summary: TrimmedNonEmptyString,
   detail: Schema.optional(Schema.String),
+  /** Markdown body of an external notification; its title is the turn item's `title`. */
+  body: Schema.optional(Schema.String),
+  tag: Schema.optional(Schema.String),
+  resolution: Schema.optional(OrchestrationV2NotificationResolution),
 });
 export type OrchestrationV2Notification = typeof OrchestrationV2Notification.Type;
 
@@ -2838,6 +2852,13 @@ export const OrchestrationV2Command = Schema.Union([
     messageId: MessageId,
   }),
   Schema.Struct({
+    type: Schema.Literal("thread.external-notification.resolve"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    turnItemId: TurnItemId,
+    resolution: OrchestrationV2NotificationResolution,
+  }),
+  Schema.Struct({
     type: Schema.Literal("prepared-run.progress"),
     commandId: CommandId,
     threadId: ThreadId,
@@ -3060,6 +3081,21 @@ const OrchestrationV2InternalCommand = Schema.Union([
         }),
       }),
     ),
+  }),
+  /**
+   * Internal so only an authorized MCP client can post one. It records a
+   * thread-level notification item: no message, no run, nothing wakes the agent.
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.external-notification.post"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    turnItemId: TurnItemId,
+    agent: TrimmedNonEmptyString,
+    summary: TrimmedNonEmptyString,
+    title: Schema.optional(Schema.String),
+    body: Schema.optional(Schema.String),
+    tag: Schema.optional(Schema.String),
   }),
   /**
    * Internal so no client can mark a request saved without the value being

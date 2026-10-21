@@ -160,6 +160,7 @@ function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<Thread
     case "provider-session.detach":
     case "message.dispatch":
     case "notification.delivery.accept":
+    case "thread.external-notification.resolve":
     case "prepared-run.release":
     case "prepared-run.progress":
     case "prepared-run.fail":

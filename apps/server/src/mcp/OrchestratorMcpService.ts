@@ -41,6 +41,10 @@ import {
   type OrchestratorMcpThreadPullRequest,
   type OrchestratorMcpThreadInterruptInput,
   type OrchestratorMcpThreadInterruptResult,
+  type OrchestratorMcpThreadNotificationResolveInput,
+  type OrchestratorMcpThreadNotificationResolveResult,
+  type OrchestratorMcpThreadNotifyInput,
+  type OrchestratorMcpThreadNotifyResult,
   type OrchestratorMcpThreadListInput,
   type OrchestratorMcpThreadListItem,
   type OrchestratorMcpThreadListResult,
@@ -201,6 +205,14 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadInterruptInput,
   ) => Effect.Effect<OrchestratorMcpThreadInterruptResult, OrchestratorMcpFailure>;
+  readonly notifyThread: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpThreadNotifyInput,
+  ) => Effect.Effect<OrchestratorMcpThreadNotifyResult, OrchestratorMcpFailure>;
+  readonly resolveThreadNotification: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpThreadNotificationResolveInput,
+  ) => Effect.Effect<OrchestratorMcpThreadNotificationResolveResult, OrchestratorMcpFailure>;
 }
 
 export class OrchestratorMcpService extends Context.Service<
@@ -956,7 +968,14 @@ function jsonText(value: unknown): string {
 function turnItemText(item: OrchestrationV2TurnItem): string | null {
   switch (item.type) {
     case "notification":
-      return [item.summary, item.detail].filter((part) => part !== undefined).join("\n");
+      return [
+        item.summary,
+        item.detail,
+        item.body,
+        item.resolution === undefined ? undefined : `[resolution: ${item.resolution}]`,
+      ]
+        .filter((part) => part !== undefined)
+        .join("\n");
     case "user_message":
     case "assistant_message":
     case "reasoning":
@@ -2890,6 +2909,78 @@ const make = Effect.gen(function* () {
         timedOut: result.timedOut,
       } satisfies OrchestratorMcpThreadWaitResult;
     }),
+    notifyThread: Effect.fn("OrchestratorMcpService.notifyThread")(function* (scope, input) {
+      const { parent, target } = yield* loadScopedThread(scope, input.threadId);
+      yield* assertLiveCallerForOtherThread(scope, parent, target);
+      const key = yield* requestKey(input.clientRequestId);
+      const notificationId = TurnItemId.make(
+        `turn-item:external-notification:${stablePart(input.threadId)}:${stablePart(
+          scope.requestNamespace,
+        )}:${stablePart(key)}`,
+      );
+      yield* threadManagement
+        .dispatch({
+          type: "thread.external-notification.post",
+          commandId: stableCommandId({ scope, requestKey: key, operation: "thread-notify" }),
+          threadId: input.threadId,
+          turnItemId: notificationId,
+          agent: input.agent,
+          summary: input.summary,
+          ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.body === undefined ? {} : { body: input.body }),
+          ...(input.tag === undefined ? {} : { tag: input.tag }),
+        })
+        .pipe(
+          Effect.mapError((error) =>
+            isThreadManagementError(error)
+              ? threadManagementFailure(error)
+              : failure(
+                  "orchestration_error",
+                  `Unable to notify thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                ),
+          ),
+        );
+      return {
+        threadId: input.threadId,
+        notificationId,
+      } satisfies OrchestratorMcpThreadNotifyResult;
+    }),
+    resolveThreadNotification: Effect.fn("OrchestratorMcpService.resolveThreadNotification")(
+      function* (scope, input) {
+        const { parent, target } = yield* loadScopedThread(scope, input.threadId);
+        yield* assertLiveCallerForOtherThread(scope, parent, target);
+        const key = yield* requestKey(
+          input.clientRequestId ?? `${input.notificationId}:${input.resolution}`,
+        );
+        yield* threadManagement
+          .dispatch({
+            type: "thread.external-notification.resolve",
+            commandId: stableCommandId({
+              scope,
+              requestKey: key,
+              operation: "thread-notification-resolve",
+            }),
+            threadId: input.threadId,
+            turnItemId: input.notificationId,
+            resolution: input.resolution,
+          })
+          .pipe(
+            Effect.mapError((error) =>
+              isThreadManagementError(error)
+                ? threadManagementFailure(error)
+                : failure(
+                    "orchestration_error",
+                    `Unable to resolve notification ${input.notificationId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                  ),
+            ),
+          );
+        return {
+          threadId: input.threadId,
+          notificationId: input.notificationId,
+          resolution: input.resolution,
+        } satisfies OrchestratorMcpThreadNotificationResolveResult;
+      },
+    ),
     interruptThread: Effect.fn("OrchestratorMcpService.interruptThread")(function* (scope, input) {
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId);
       yield* assertLiveCallerForOtherThread(scope, parent, target);

@@ -470,6 +470,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "provider-session.detach":
     case "message.dispatch":
     case "notification.delivery.accept":
+    case "thread.external-notification.resolve":
     case "prepared-run.release":
     case "prepared-run.progress":
     case "prepared-run.fail":
@@ -497,6 +498,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.created.record":
       return command.parentThreadId;
     case "secret_request.record":
+    case "thread.external-notification.post":
       return command.threadId;
     case "thread.fork":
     case "thread.merge_back":
@@ -7634,6 +7636,99 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchExternalNotification = Effect.fn("orchestrationV2.dispatch.externalNotification")(
+    function* (
+      command: Extract<
+        OrchestrationV2ServerCommand,
+        {
+          readonly type:
+            | "thread.external-notification.post"
+            | "thread.external-notification.resolve";
+        }
+      >,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const projection = yield* projectionStore
+        .getThreadRecords(command.threadId, ["turnItems"], {
+          turnItemTypes: ["notification"],
+          messageRoles: [],
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      if (projection.thread.archivedAt !== null || projection.thread.deletedAt !== null) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${command.threadId} is not active.`,
+        });
+      }
+      const existing = projection.turnItems.find((item) => item.id === command.turnItemId);
+      const now = yield* DateTime.now;
+      const emitEvent = emit(events, command);
+      // A command must produce an event, so a repeat re-emits the stored item unchanged.
+      const unchanged = (item: OrchestrationV2TurnItem) =>
+        emitEvent({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          occurredAt: now,
+          payload: item,
+        });
+      if (command.type === "thread.external-notification.post") {
+        if (existing !== undefined) return yield* unchanged(existing);
+        yield* emitEvent({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          occurredAt: now,
+          payload: {
+            id: command.turnItemId,
+            threadId: command.threadId,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: yield* nextTurnItemOrdinal(projection),
+            status: "completed",
+            title: command.title ?? null,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            type: "notification",
+            source: { kind: "external", agent: command.agent },
+            outcome: "updated",
+            summary: command.summary,
+            ...(command.body === undefined ? {} : { body: command.body }),
+            ...(command.tag === undefined ? {} : { tag: command.tag }),
+          },
+        });
+        return;
+      }
+      if (
+        existing === undefined ||
+        existing.type !== "notification" ||
+        existing.source.kind !== "external"
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Turn item ${command.turnItemId} is not an external notification.`,
+        });
+      }
+      // The first answer stands: a later one must not rewrite what the user chose.
+      if (existing.resolution !== undefined) return yield* unchanged(existing);
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        occurredAt: now,
+        payload: { ...existing, resolution: command.resolution, updatedAt: now },
+      });
+    },
+  );
+
   const dispatchRuntimeRequestRespond = Effect.fn("Orchestrator.dispatchRuntimeRequestRespond")(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
@@ -11558,6 +11653,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "secret_request.record":
         yield* dispatchSecretRequestRecord(command, events);
+        break;
+      case "thread.external-notification.post":
+      case "thread.external-notification.resolve":
+        yield* dispatchExternalNotification(command, events);
         break;
       default:
         return yield* dispatchUnsupported(command);
