@@ -43,7 +43,10 @@ import {
   latestExecutedRun,
   latestRootProviderFailure,
 } from "@t3tools/shared/orchestrationV2ThreadError";
-import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
+import type {
+  OrchestrationV2NotificationResolution,
+  UsageLimitSourceSnapshots,
+} from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
 import { useWorktreeSetup } from "./chat/useWorktreeSetup";
@@ -296,7 +299,16 @@ import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { useAgentOpenedPreviews } from "./preview/useAgentOpenedPreviews";
-import type { ComposerBannerStackItem } from "./chat/ComposerBannerStack";
+import type {
+  ComposerBannerStackContent,
+  ComposerBannerStackItem,
+} from "./chat/ComposerBannerStack";
+import { externalNotificationBannerItem } from "./chat/ExternalNotificationBanner";
+import {
+  findOpenExternalNotification,
+  formatExternalNotificationForChat,
+  type ExternalNotificationItem,
+} from "@t3tools/client-runtime/state/external-notifications";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { resolveThreadSyncPhase } from "../threadSync";
 import {
@@ -420,6 +432,10 @@ export default function ChatView(props: ChatViewProps) {
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
+  const resolveExternalNotification = useOrchestrationCommand(
+    threadEnvironment.resolveExternalNotification,
+    { reportFailure: false },
+  );
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const setThreadRuntimeMode = useOrchestrationCommand(threadEnvironment.setRuntimeMode, {
     reportFailure: false,
@@ -2593,6 +2609,60 @@ export default function ChatView(props: ChatViewProps) {
           },
         })
       : null;
+  const openExternalNotification = findOpenExternalNotification(serverProjection?.turnItems ?? []);
+  const resolveOpenExternalNotification = async (
+    item: ExternalNotificationItem,
+    resolution: OrchestrationV2NotificationResolution,
+  ) => {
+    const result = await resolveExternalNotification({
+      environmentId,
+      input: { threadId: item.threadId, turnItemId: item.id, resolution },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: "Could not update the note",
+        description: "Try again once the environment is connected.",
+      });
+    }
+  };
+  // The note goes into the composer as a quoted block and is sent at once, unless the
+  // user is mid-draft: then it waits at the end of the draft for them to send.
+  const askAboutExternalNotification = (item: ExternalNotificationItem) => {
+    const composer = composerRef.current;
+    if (!composer) return;
+    const draft = composer.getSendContext();
+    const draftIsEmpty =
+      draft.prompt.trim().length === 0 && draft.images.length === 0 && draft.files.length === 0;
+    if (
+      !composer.insertTextAtEnd(formatExternalNotificationForChat(item), {
+        ensureLeadingBoundary: true,
+      })
+    ) {
+      toastManager.add({
+        type: "error",
+        title: "Unable to add to chat",
+        description: "The composer is busy; try again once it is ready.",
+      });
+      return;
+    }
+    void resolveOpenExternalNotification(item, "asked");
+    if (draftIsEmpty) composer.submitDraft();
+    else scheduleComposerFocus();
+  };
+  const askAboutExternalNotificationStable = useStableCallback(askAboutExternalNotification);
+  const externalNotificationItems: ComposerBannerStackContent[] =
+    openExternalNotification === null
+      ? []
+      : [
+          externalNotificationBannerItem({
+            item: openExternalNotification,
+            cwd: gitCwd ?? undefined,
+            onResolve: (resolution) =>
+              void resolveOpenExternalNotification(openExternalNotification, resolution),
+            onAsk: () => askAboutExternalNotificationStable(openExternalNotification),
+          }),
+        ];
   const composerBannerItems = (() => {
     const limitRecoveryItems = limitRecoveryBanner === null ? [] : [limitRecoveryBanner];
     const backgroundWorkItems = [childInputBanner, goalBanner, backgroundWorkBanner].filter(
@@ -2608,6 +2678,7 @@ export default function ChatView(props: ChatViewProps) {
         ...projectCloneItems,
         ...systemComposerBannerItems,
         ...backgroundWorkItems,
+        ...externalNotificationItems,
       ];
     }
     return [
@@ -2617,6 +2688,7 @@ export default function ChatView(props: ChatViewProps) {
       ...projectCloneItems,
       ...systemComposerBannerItems,
       ...backgroundWorkItems,
+      ...externalNotificationItems,
       branchMismatchBannerItem({
         mismatchKey: activeBranchMismatchKey,
         mismatch: localCheckoutBranchMismatch,
@@ -2629,7 +2701,7 @@ export default function ChatView(props: ChatViewProps) {
         },
       }),
     ];
-  })() as ComposerBannerStackItem[];
+  })() as (ComposerBannerStackItem | ComposerBannerStackContent)[];
 
   // A launch context only overrides the drawer's cwd until the thread's own
   // location catches up, the drawer closes, or the thread changes.
