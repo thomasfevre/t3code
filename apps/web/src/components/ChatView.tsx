@@ -2627,9 +2627,9 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   // The note goes into the composer as a quoted block and is sent at once. The note
-  // counts as asked only once that send went through. When the user is mid-draft the
-  // note waits at the end of the draft and the strip stays until they answer it.
-  const askAboutExternalNotification = (item: ExternalNotificationItem) => {
+  // counts as asked only once the server accepted that send. When the user is mid-draft
+  // the note waits at the end of the draft and the strip stays until they answer it.
+  const askAboutExternalNotification = async (item: ExternalNotificationItem) => {
     const composer = composerRef.current;
     if (!composer) return;
     const draft = composer.getSendContext();
@@ -2651,8 +2651,8 @@ export default function ChatView(props: ChatViewProps) {
       scheduleComposerFocus();
       return;
     }
-    if (composer.submitDraft()) {
-      void resolveOpenExternalNotification(item, "asked");
+    if (await composer.submitDraft()) {
+      await resolveOpenExternalNotification(item, "asked");
     }
   };
   const askAboutExternalNotificationStable = useStableCallback(askAboutExternalNotification);
@@ -2665,7 +2665,7 @@ export default function ChatView(props: ChatViewProps) {
             cwd: gitCwd ?? undefined,
             onResolve: (resolution) =>
               void resolveOpenExternalNotification(openExternalNotification, resolution),
-            onAsk: () => askAboutExternalNotificationStable(openExternalNotification),
+            onAsk: () => void askAboutExternalNotificationStable(openExternalNotification),
           }),
         ];
   const composerBannerItems = (() => {

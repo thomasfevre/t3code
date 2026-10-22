@@ -316,9 +316,9 @@ export interface ChatComposerHandle {
   ) => boolean;
   /**
    * Sends the draft as the send button would, queued behind a running turn.
-   * Returns false when nothing was sent (send disabled, validation failed).
+   * Resolves to false when nothing was sent or the server did not accept it.
    */
-  submitDraft: () => boolean;
+  submitDraft: () => Promise<boolean>;
   pasteTextAtEnd: (text: string, options?: { bypassAutoAttachment?: boolean }) => boolean;
   citeAssistantText: (
     citation: AssistantCitation,
@@ -491,11 +491,12 @@ export interface ChatComposerProps {
   onRemoveEditingQueuedAttachment: (attachmentId: string) => void;
 
   onCompactContext: () => void;
+  /** May resolve to whether the server accepted the message. */
   onSend: (
     e?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
-  ) => void;
+  ) => void | Promise<boolean | void>;
   onResume: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
@@ -2116,7 +2117,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     event?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
-  ): boolean => {
+  ): boolean | Promise<boolean | void> => {
     if (
       noProviderAvailable ||
       isSendDisabled ||
@@ -2146,13 +2147,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       });
       return false;
     }
+    let sendResult: void | Promise<boolean | void> = undefined;
     const submission = submitComposerDraft({
       prompt: promptRef.current,
       submissionTarget: activePendingProgress ? "pending-user-input" : "provider-turn",
       event,
       onSend: (sendEvent) => {
         providerInputRejectedRef.current = false;
-        onSend(
+        sendResult = onSend(
           sendEvent,
           dispatchMode ??
             resolveComposerDispatchMode({
@@ -2172,7 +2174,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (shouldBlurMobileComposerOnSubmit()) {
       blurMobileComposerAfterSend();
     }
-    return true;
+    return sendResult ?? true;
   };
   const submitComposerStable = useStableCallback(submitComposer);
   const handleSubmitMessage = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -3112,7 +3114,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         (pendingImageCompressionsRef.current.get(attachmentTargetKey) ?? 0) > 0 ||
         pendingDraftWork.has(attachmentTargetKey),
       insertTextAtEnd: insertComposerTextAtEndStable,
-      submitDraft: () => submitComposerStable(undefined, phase === "running" ? "queue" : "auto"),
+      submitDraft: () =>
+        Promise.resolve(
+          submitComposerStable(undefined, phase === "running" ? "queue" : "auto"),
+        ).then((accepted) => accepted === true),
       pasteTextAtEnd: (text: string, options) => {
         const shortcutArmed = consumePasteAsTextShortcut(pasteAsTextShortcutUntilRef);
         const bypassAutoAttachment = options?.bypassAutoAttachment === true || shortcutArmed;

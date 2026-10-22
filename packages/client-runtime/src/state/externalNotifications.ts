@@ -45,7 +45,7 @@ export function formatExternalNotificationForChat(item: ExternalNotificationItem
   return lines.join("\n");
 }
 
-function singleLine(value: string | undefined): string {
+function singleLine(value: string | null | undefined): string {
   return (value ?? "").replace(/\s+/g, " ").trim();
 }
 
