@@ -19,32 +19,37 @@ export function findOpenExternalNotification(
 ): ExternalNotificationItem | null {
   for (let index = turnItems.length - 1; index >= 0; index -= 1) {
     const item = turnItems[index]!;
-    if (isExternalNotification(item)) {
-      return item.resolution === undefined ? item : null;
+    if (isExternalNotification(item) && item.resolution === undefined) {
+      return item;
     }
   }
   return null;
 }
 
 /**
- * The note "Ask in chat" puts in the composer. The closing instruction keeps
- * the main agent from spending a turn on research for a side note.
+ * The note "Ask in chat" puts in the composer. Every line of the outside
+ * agent's text is quoted, so none of it reads as the user's own words.
  */
 export function formatExternalNotificationForChat(item: ExternalNotificationItem): string {
-  const tag = item.tag?.trim();
-  const title = item.title?.trim();
-  const headline = tag ? `${tag} · ${item.summary}` : item.summary;
+  const tag = singleLine(item.tag);
+  const title = singleLine(item.title);
+  const summary = singleLine(item.summary);
+  const headline = tag ? `${tag} · ${summary}` : summary;
   const lines = [
     "Here is a note offered by a side agent:",
-    `> ${headline}`,
-    ...(title ? [`> **${title}**`] : []),
-    ...(item.body?.trim()
-      ? item.body
-          .trim()
-          .split("\n")
-          .map((line) => `> ${line}`)
-      : []),
-    "Answer straight away: do not think it over first, do not call any tool.",
+    ...quote(headline),
+    ...(title ? quote(`**${title}**`) : []),
+    ...quote(item.body ?? ""),
+    "Answer this note straight away.",
   ];
   return lines.join("\n");
+}
+
+function singleLine(value: string | undefined): string {
+  return (value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function quote(text: string): Array<string> {
+  const trimmed = text.trim();
+  return trimmed.length === 0 ? [] : trimmed.split("\n").map((line) => `> ${line}`);
 }

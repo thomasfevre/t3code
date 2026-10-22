@@ -490,17 +490,19 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
 });
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
 
+const singleLine = Schema.isPattern(/^[^\r\n]*$/);
+
 export const OrchestratorMcpThreadNotifyInput = Schema.Struct({
   threadId: ThreadId,
-  agent: TrimmedNonEmptyString.check(Schema.isMaxLength(100)).annotate({
+  agent: TrimmedNonEmptyString.check(Schema.isMaxLength(100), singleLine).annotate({
     description: "Display name of the outside agent posting the notification.",
   }),
-  summary: TrimmedNonEmptyString.check(Schema.isMaxLength(500)).annotate({
+  summary: TrimmedNonEmptyString.check(Schema.isMaxLength(500), singleLine).annotate({
     description: "One short line shown in the strip above the composer.",
   }),
-  title: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+  title: Schema.optional(Schema.String.check(Schema.isMaxLength(200), singleLine)),
   body: Schema.optional(Schema.String.check(Schema.isMaxLength(20_000))),
-  tag: Schema.optional(Schema.String.check(Schema.isMaxLength(50))),
+  tag: Schema.optional(Schema.String.check(Schema.isMaxLength(50), singleLine)),
   clientRequestId: OrchestratorMcpClientRequestId,
 });
 export type OrchestratorMcpThreadNotifyInput = typeof OrchestratorMcpThreadNotifyInput.Type;

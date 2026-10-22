@@ -5271,13 +5271,24 @@ it.layer(layerSharedApplicationDataPlaneTest)("external notifications", (it) => 
         turnItemId,
         resolution: "acknowledged",
       });
+      // Same answer again: no-op. A different answer: refused, the stored one stands.
       yield* orchestrator.dispatch({
         type: "thread.external-notification.resolve",
         commandId: CommandId.make("runtime-layer-external-notification-resolve-again"),
         threadId,
         turnItemId,
-        resolution: "dismissed",
+        resolution: "acknowledged",
       });
+      const conflict = yield* orchestrator
+        .dispatch({
+          type: "thread.external-notification.resolve",
+          commandId: CommandId.make("runtime-layer-external-notification-resolve-conflict"),
+          threadId,
+          turnItemId,
+          resolution: "dismissed",
+        })
+        .pipe(Effect.flip);
+      assert.instanceOf(conflict, Orchestrator.OrchestratorDispatchError);
       const resolved = (yield* orchestrator.getThreadProjection(threadId)).turnItems.find(
         (candidate) => candidate.id === turnItemId,
       );

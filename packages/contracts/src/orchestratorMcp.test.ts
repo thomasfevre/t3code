@@ -4,10 +4,12 @@ import * as Schema from "effect/Schema";
 import {
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpThreadNotifyInput,
 } from "./orchestratorMcp.ts";
 
 const decodeDelegateTaskInput = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskInput);
 const decodeDelegateTaskResult = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskResult);
+const decodeThreadNotifyInput = Schema.decodeUnknownSync(OrchestratorMcpThreadNotifyInput);
 
 describe("orchestrator MCP contracts", () => {
   it("decodes cross-provider delegated task requests and durable results", () => {
@@ -65,5 +67,20 @@ describe("orchestrator MCP contracts", () => {
         pendingApproval: { ...pendingApproval, kind: "user_input" },
       }),
     ).toThrow();
+  });
+
+  it("keeps the one-line notification fields on one line, and lets the body span lines", () => {
+    const base = {
+      threadId: "thread-1",
+      agent: "Watchdog",
+      summary: "Tests were skipped.",
+      clientRequestId: "notify-1",
+    };
+    expect(decodeThreadNotifyInput({ ...base, body: "Line one\nLine two" })).toMatchObject({
+      body: "Line one\nLine two",
+    });
+    expect(() => decodeThreadNotifyInput({ ...base, summary: "Tests\nwere skipped." })).toThrow();
+    expect(() => decodeThreadNotifyInput({ ...base, title: "Skipped\ntests" })).toThrow();
+    expect(() => decodeThreadNotifyInput({ ...base, tag: "Heads\nup" })).toThrow();
   });
 });

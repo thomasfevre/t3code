@@ -7718,8 +7718,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Turn item ${command.turnItemId} is not an external notification.`,
         });
       }
-      // The first answer stands: a later one must not rewrite what the user chose.
-      if (existing.resolution !== undefined) return yield* unchanged(existing);
+      // The first answer stands: a repeat is a no-op, a different answer is refused.
+      if (existing.resolution === command.resolution) return yield* unchanged(existing);
+      if (existing.resolution !== undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Notification ${command.turnItemId} is already resolved as ${existing.resolution}.`,
+        });
+      }
       yield* emitEvent({
         type: "turn-item.updated",
         threadId: command.threadId,

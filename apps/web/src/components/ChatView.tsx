@@ -2626,8 +2626,9 @@ export default function ChatView(props: ChatViewProps) {
       });
     }
   };
-  // The note goes into the composer as a quoted block and is sent at once, unless the
-  // user is mid-draft: then it waits at the end of the draft for them to send.
+  // The note goes into the composer as a quoted block and is sent at once. The note
+  // counts as asked only once that send went through. When the user is mid-draft the
+  // note waits at the end of the draft and the strip stays until they answer it.
   const askAboutExternalNotification = (item: ExternalNotificationItem) => {
     const composer = composerRef.current;
     if (!composer) return;
@@ -2646,9 +2647,13 @@ export default function ChatView(props: ChatViewProps) {
       });
       return;
     }
-    void resolveOpenExternalNotification(item, "asked");
-    if (draftIsEmpty) composer.submitDraft();
-    else scheduleComposerFocus();
+    if (!draftIsEmpty) {
+      scheduleComposerFocus();
+      return;
+    }
+    if (composer.submitDraft()) {
+      void resolveOpenExternalNotification(item, "asked");
+    }
   };
   const askAboutExternalNotificationStable = useStableCallback(askAboutExternalNotification);
   const externalNotificationItems: ComposerBannerStackContent[] =
