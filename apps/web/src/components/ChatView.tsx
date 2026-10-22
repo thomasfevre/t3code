@@ -2633,6 +2633,16 @@ export default function ChatView(props: ChatViewProps) {
     const composer = composerRef.current;
     if (!composer) return;
     const draft = composer.getSendContext();
+    // While a question from the agent is open, the composer is its answer field: the
+    // note must not land there, and a send would advance the question, not post a message.
+    if (activePendingProgress || draft.answeringPendingUserInput) {
+      toastManager.add({
+        type: "info",
+        title: "Answer the agent's question first",
+        description: "The note stays here until the question is done.",
+      });
+      return;
+    }
     const draftIsEmpty =
       draft.prompt.trim().length === 0 && draft.images.length === 0 && draft.files.length === 0;
     if (

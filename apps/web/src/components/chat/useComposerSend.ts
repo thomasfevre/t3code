@@ -704,7 +704,7 @@ export function useComposerSend(input: ComposerSendInput) {
       ) {
         handleNewThreadInActiveProject();
       }
-      return;
+      return followUpSent;
     }
     const standaloneSlashCommand =
       sendInteractionModeEnabled &&
