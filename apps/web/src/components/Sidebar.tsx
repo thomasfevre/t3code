@@ -86,7 +86,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
-import { ChevronDownIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, FolderClosedIcon, PlusIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -427,6 +427,7 @@ type SidebarOptimisticDrop = {
   readonly group?: { readonly from: string | null; readonly to: ThreadGroup | null };
 };
 
+const otherThreadsKey = "sidebar:other-threads";
 const openLanesSchema = Schema.NullOr(Schema.Array(Schema.String));
 
 interface SidebarThreadPartitionInput {
@@ -1295,7 +1296,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ),
   );
   const current = listedThreads.find((t) => threadShellKey(t) === routeRowThreadKey);
-  const currentLane = current && byProject.get(`${current.environmentId}:${current.projectId}`);
+  const laneFor = (thread: EnvironmentThreadShell) =>
+    byProject.get(`${thread.environmentId}:${thread.projectId}`) ?? otherThreadsKey;
+  const currentLane = current && laneFor(current);
   const expandedKeys = projectScopeKeys.length
     ? projectScopeKeys
     : (lanes ?? (currentLane ? [currentLane] : []));
@@ -1304,7 +1307,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const buckets = { working: new Set<string>(), waiting: new Set<string>() };
   for (const thread of filterVisibleThreadListThreads(listedThreads, { delegatedUnderParent })) {
     const key = threadShellKey(thread);
-    const project = byProject.get(`${thread.environmentId}:${thread.projectId}`);
+    const project = laneFor(thread);
     const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, visits[key]);
     const row = { ...thread, lastVisitedAt };
     const status = resolveThreadListRowStatus(row);
@@ -1312,13 +1315,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (
       projectScopeKeys.length
         ? scopedProjectKeys?.has(`${thread.environmentId}:${thread.projectId}`)
-        : !laneGroups.length || (project && expandedKeys.includes(project))
+        : !laneGroups.length || expandedKeys.includes(project)
     ) {
       if (status === "working" || status === "waiting") buckets[status].add(key);
       if ((status !== "working" || working) && (status !== "waiting" || waiting))
         visibleKeys.add(key);
     }
-    if (!project || key === routeRowThreadKey) continue;
+    if (key === routeRowThreadKey) continue;
     const wokeAt = threadWokeAt(thread, { now });
     const wake =
       !!wokeAt &&
@@ -1330,7 +1333,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   }
   function chooseClients(keys: readonly string[]) {
     setProjectScopeKeys([]);
-    setLanes(keys.filter((key) => laneGroups.some((group) => group.projectKey === key)));
+    setLanes(
+      keys.filter(
+        (key) => key === otherThreadsKey || laneGroups.some((group) => group.projectKey === key),
+      ),
+    );
   }
 
   const searchEnvironmentLabels =
@@ -3645,8 +3652,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   className="grid max-h-[104px] gap-1 overflow-y-auto py-1"
                   style={{ gridTemplateColumns: "repeat(auto-fill, 30px)", maxWidth: 268 }}
                 >
-                  {laneGroups.map((group) => {
-                    const key = group.projectKey;
+                  {[...laneGroups, null].map((group) => {
+                    const key = group?.projectKey ?? otherThreadsKey;
+                    const label = group?.displayName ?? gt`Other threads`;
                     const selected = expandedKeys.includes(key);
                     const alert = alerts.get(key);
                     return (
@@ -3654,7 +3662,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         <button
                           type="button"
                           aria-pressed={selected}
-                          aria-label={group.displayName}
+                          aria-label={label}
                           className={cn(
                             "flex size-[30px] items-center justify-center rounded-md",
                             selected
@@ -3669,20 +3677,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             )
                           }
                         >
-                          <ProjectFavicon
-                            project={group}
-                            defer
-                            fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
-                            className="size-5"
-                          />
+                          {group ? (
+                            <ProjectFavicon
+                              project={group}
+                              defer
+                              fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+                              className="size-5"
+                            />
+                          ) : (
+                            <FolderClosedIcon className="size-5" />
+                          )}
                         </button>
                         {alert && (
                           <button
                             type="button"
                             className="absolute -right-1 -top-1 grid size-4 place-items-center"
-                            aria-label={
-                              group.displayName + " · " + (alert.wake ? gt`Woke` : gt`Done`)
-                            }
+                            aria-label={label + " · " + (alert.wake ? gt`Woke` : gt`Done`)}
                             onClick={() => {
                               chooseClients(selected ? expandedKeys : [...expandedKeys, key]);
                               navigateToThread(

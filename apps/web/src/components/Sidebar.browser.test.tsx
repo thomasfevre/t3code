@@ -1365,7 +1365,7 @@ describe("sidebar thread group collapse", () => {
     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
   });
 });
-it("shows only server lanes and hides statuses independently", async () => {
+it("toggles other threads independently of lanes and statuses", async () => {
   const proj = { ...project("alpha"), workspaceRoot: "/projects/lanes/alpha" };
   const other = { ...project("beta"), workspaceRoot: "/projects/lanes/beta" };
   vi.mocked(useProjects).mockReturnValue([
@@ -1376,6 +1376,15 @@ it("shows only server lanes and hides statuses independently", async () => {
     project("other"),
   ]);
   vi.mocked(useQuietThreadShells).mockReturnValue([
+    ...["other", "unassigned"].map((id) =>
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        projectId: ProjectId.make(id),
+        id: ThreadId.make(id),
+        title: "outside-" + id,
+        runtime: null,
+      }),
+    ),
     makeThreadFixture({
       environmentId: proj.environmentId,
       projectId: proj.id,
@@ -1449,13 +1458,19 @@ it("shows only server lanes and hides statuses independently", async () => {
   );
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   expect(screen.container.querySelectorAll("[data-client-grid] button[aria-pressed]")).toHaveLength(
-    3,
+    4,
   );
   await userEvent.click(button("Ops"));
   await expect.element(button("Ops")).toHaveAttribute("aria-pressed", "true");
   await userEvent.click(button("Ops"));
   await expect.element(button("alpha")).toHaveAttribute("aria-pressed", "false");
   await userEvent.click(button("alpha"));
+  await userEvent.click(button("Other threads"));
+  await expect.element(screen.getByText("outside-other").first()).toBeVisible();
+  await expect.element(screen.getByText("outside-unassigned").first()).toBeVisible();
+  await expect.element(button("alpha")).toHaveAttribute("aria-pressed", "true");
+  await userEvent.click(button("Other threads"));
+  await expect.element(screen.getByText("outside-other")).not.toBeInTheDocument();
   await expect.element(button("beta · Woke")).toBeVisible();
   await expect.element(button("alpha · Done")).toBeVisible();
   await expect.element(button("beta")).toHaveAttribute("aria-pressed", "false");
