@@ -1368,7 +1368,13 @@ describe("sidebar thread group collapse", () => {
 it("shows only server lanes and hides statuses independently", async () => {
   const proj = { ...project("alpha"), workspaceRoot: "/projects/lanes/alpha" };
   const other = { ...project("beta"), workspaceRoot: "/projects/lanes/beta" };
-  vi.mocked(useProjects).mockReturnValue([proj, other, project("other")]);
+  vi.mocked(useProjects).mockReturnValue([
+    proj,
+    other,
+    { ...project("Ops"), workspaceRoot: "/projects" },
+    { ...project("OPS"), workspaceRoot: "/local/ops" },
+    project("other"),
+  ]);
   vi.mocked(useQuietThreadShells).mockReturnValue([
     makeThreadFixture({
       environmentId: proj.environmentId,
@@ -1443,8 +1449,11 @@ it("shows only server lanes and hides statuses independently", async () => {
   );
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   expect(screen.container.querySelectorAll("[data-client-grid] button[aria-pressed]")).toHaveLength(
-    2,
+    3,
   );
+  await userEvent.click(button("Ops"));
+  await expect.element(button("Ops")).toHaveAttribute("aria-pressed", "true");
+  await userEvent.click(button("Ops"));
   await expect.element(button("alpha")).toHaveAttribute("aria-pressed", "false");
   await userEvent.click(button("alpha"));
   await expect.element(button("beta · Woke")).toBeVisible();

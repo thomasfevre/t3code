@@ -1189,7 +1189,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const laneGroups = scopeGroups.filter((group) =>
     group.memberProjects.some((member) => {
       const root = member.workspaceRoot.replace(/\/$/, "");
-      return root.slice(0, root.lastIndexOf("/")) === laneRoot;
+      return (
+        root.slice(0, root.lastIndexOf("/")) === laneRoot ||
+        (root + "/lanes" === laneRoot && member.title.toLowerCase() === "ops")
+      );
     }),
   );
 
