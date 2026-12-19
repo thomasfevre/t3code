@@ -1365,3 +1365,125 @@ describe("sidebar thread group collapse", () => {
     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
   });
 });
+it("toggles other threads independently of lanes and statuses", async () => {
+  const proj = { ...project("alpha"), workspaceRoot: "/projects/lanes/alpha" };
+  const other = { ...project("beta"), workspaceRoot: "/projects/lanes/beta" };
+  vi.mocked(useProjects).mockReturnValue([
+    proj,
+    other,
+    { ...project("Ops"), workspaceRoot: "/projects" },
+    { ...project("OPS"), workspaceRoot: "/local/ops" },
+    project("other"),
+  ]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    ...["other", "unassigned"].map((id) =>
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        projectId: ProjectId.make(id),
+        id: ThreadId.make(id),
+        title: "outside-" + id,
+        runtime: null,
+      }),
+    ),
+    makeThreadFixture({
+      environmentId: proj.environmentId,
+      projectId: proj.id,
+      id: ThreadId.make("wait"),
+      title: "waiting-chat",
+      runtime: {
+        status: "idle",
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-06-20T00:05:00.000Z",
+      },
+    }),
+    makeThreadFixture({
+      environmentId: proj.environmentId,
+      projectId: proj.id,
+      id: ThreadId.make("running"),
+      title: "running-chat",
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("active"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-06-20T00:05:00.000Z",
+      },
+    }),
+    ...[proj, other].map((p) =>
+      makeThreadFixture({
+        environmentId: p.environmentId,
+        projectId: p.id,
+        id: ThreadId.make("chat-" + p.title),
+        title: "chat-" + p.title,
+        runtime: null,
+        lastVisitedAt: "2026-01-01T00:00:00.000Z",
+        ...(p === other
+          ? { snoozedAt: "2026-01-02T00:00:00.000Z", snoozedUntil: "2026-01-03T00:00:00.000Z" }
+          : {
+              latestRun: {
+                runId: RunId.make("finished"),
+                status: "completed" as const,
+                requestedAt: "2026-01-02T00:00:00.000Z",
+                startedAt: "2026-01-02T00:00:00.000Z",
+                completedAt: "2026-01-03T00:00:00.000Z",
+                assistantMessageId: null,
+              },
+            }),
+      }),
+    ),
+  ]);
+  vi.mocked(useServerConfigs).mockReturnValue(
+    new Map([
+      [proj.environmentId, { environment: { environmentId: proj.environmentId } } as never],
+    ]),
+  );
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  vi.mocked(useHandleNewThread).mockReturnValue({
+    activeDraftThread: null,
+    activeThread: null,
+    defaultProjectRef: scopeProjectRef(proj.environmentId, proj.id),
+    defaultProjectFallbackReady: true,
+    handleNewThread: vi.fn(),
+    routeDraftId: null,
+    routeThreadRef: null,
+  });
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  expect(screen.container.querySelectorAll("[data-client-grid] button[aria-pressed]")).toHaveLength(
+    4,
+  );
+  await userEvent.click(button("Ops"));
+  await expect.element(button("Ops")).toHaveAttribute("aria-pressed", "true");
+  await userEvent.click(button("Ops"));
+  await expect.element(button("alpha")).toHaveAttribute("aria-pressed", "false");
+  await userEvent.click(button("alpha"));
+  await userEvent.click(button("Other threads"));
+  await expect.element(screen.getByText("outside-other").first()).toBeVisible();
+  await expect.element(screen.getByText("outside-unassigned").first()).toBeVisible();
+  await expect.element(button("alpha")).toHaveAttribute("aria-pressed", "true");
+  await userEvent.click(button("Other threads"));
+  await expect.element(screen.getByText("outside-other")).not.toBeInTheDocument();
+  await expect.element(button("beta · Woke")).toBeVisible();
+  await expect.element(button("alpha · Done")).toBeVisible();
+  await expect.element(button("beta")).toHaveAttribute("aria-pressed", "false");
+  await expect.element(screen.getByText("waiting-chat").first()).toBeVisible();
+  await userEvent.click(button("1 Waiting"));
+  await expect.element(screen.getByText("waiting-chat")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("chat-alpha").first()).toBeVisible();
+  await userEvent.click(button("1 Working"));
+  await expect.element(screen.getByText("running-chat")).not.toBeInTheDocument();
+  await expect.element(button("1 Waiting")).toHaveAttribute("aria-pressed", "false");
+  await userEvent.click(button("1 Waiting"));
+  await expect.element(screen.getByText("waiting-chat").first()).toBeVisible();
+  await expect.element(button("alpha")).toHaveAttribute("aria-pressed", "true");
+  await userEvent.click(button("1 Working"));
+  await userEvent.click(button("alpha"));
+});

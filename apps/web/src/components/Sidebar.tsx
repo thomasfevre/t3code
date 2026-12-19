@@ -1,3 +1,9 @@
+import { ProjectFavicon } from "./ProjectFavicon";
+import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
@@ -40,6 +46,7 @@ import {
   isThreadWorking,
 } from "@t3tools/client-runtime/state/thread-inbox";
 import {
+  filterVisibleThreadListThreads,
   deriveThreadListShelves,
   partitionThreadList,
   PROJECT_FOLDER_PREVIEW_COUNT,
@@ -79,7 +86,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
-import { ChevronDownIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, FolderClosedIcon, PlusIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -222,6 +229,7 @@ import {
   shouldNavigateAfterThreadPark,
   sidebarListItemId,
   sidebarThreadKeyAtY,
+  resolveThreadLastVisitedAt,
   useSnoozeWakeClock,
   threadShortcutContext,
   useThreadJumpHintsVisible,
@@ -419,6 +427,9 @@ type SidebarOptimisticDrop = {
   readonly group?: { readonly from: string | null; readonly to: ThreadGroup | null };
 };
 
+const otherThreadsKey = "sidebar:other-threads";
+const openLanesSchema = Schema.NullOr(Schema.Array(Schema.String));
+
 interface SidebarThreadPartitionInput {
   readonly threads: readonly EnvironmentThreadShell[];
   readonly scopedProjectKeys: ReadonlySet<string> | null;
@@ -469,6 +480,7 @@ function routeThreadOnly(
 
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
+  readonly activityKeys: ReadonlySet<string> | null;
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
@@ -538,7 +550,7 @@ function useSidebarThreads(input: {
       ? settledTail.count
       : THREAD_LIST_SETTLED_INITIAL_COUNT;
 
-  const partition = partitionSidebarThreads({
+  const allRows = partitionSidebarThreads({
     threads,
     scopedProjectKeys,
     delegatedUnderParent,
@@ -550,6 +562,16 @@ function useSidebarThreads(input: {
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
+  const matches = (thread: EnvironmentThreadShell) =>
+    input.activityKeys?.has(threadShellKey(thread));
+  const partition = input.activityKeys
+    ? {
+        ...allRows,
+        pinnedThreads: allRows.pinnedThreads.filter(matches),
+        activeThreads: [...allRows.activeThreads, ...allRows.workingThreads].filter(matches),
+        workingThreads: [],
+      }
+    : allRows;
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
@@ -1150,8 +1172,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
+  const [working, setWorking] = useLocalStorage("sidebar.lanes.showWorking", true, Schema.Boolean);
+  const [waiting, setWaiting] = useLocalStorage("sidebar.lanes.showWaiting", true, Schema.Boolean);
+  const [lanes, setLanes] = useLocalStorage("sidebar.lanes.openLanes", null, openLanesSchema);
+  const [pickedFromMenu, setPickedFromMenu] = useState(false);
   const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
     clearSelection();
+    setPickedFromMenu(keys.length > 0);
     setPersistedProjectScopeKeys(keys);
     scrollSidebarToTop(sidebarContentRef.current);
   });
@@ -1159,13 +1186,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
   const scopeGroups = pickableProjectGroups(projectGroups);
+  const laneRoot = import.meta.env.VITE_LANES_ROOT || "/projects/lanes";
+  const laneGroups = scopeGroups.filter((group) =>
+    group.memberProjects.some((member) => {
+      const root = member.workspaceRoot.replace(/\/$/, "");
+      return (
+        root.slice(0, root.lastIndexOf("/")) === laneRoot ||
+        (root + "/lanes" === laneRoot && member.title.toLowerCase() === "ops")
+      );
+    }),
+  );
+
   const {
     projectScopeKeys: chosenProjectScopeKeys,
     projectGroups: chosenProjectGroups,
     scopedProjectKeys: chosenScopeProjectKeys,
   } = resolveSidebarProjectScope({
     groups: projectGroups,
-    keys: persistedProjectScopeKeys,
+    keys: laneGroups.length && !pickedFromMenu ? [] : persistedProjectScopeKeys,
     settings: projectGroupingSettings,
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
@@ -1247,6 +1285,61 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
+  const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
+  const wakeClock = useSnoozeWakeClock(listedThreads);
+  const now = new Date(wakeClock).toISOString();
+  const byProject = new Map(
+    laneGroups.flatMap((group) =>
+      group.memberProjectRefs.map(
+        (ref) => [`${ref.environmentId}:${ref.projectId}`, group.projectKey] as const,
+      ),
+    ),
+  );
+  const current = listedThreads.find((t) => threadShellKey(t) === routeRowThreadKey);
+  const laneFor = (thread: EnvironmentThreadShell) =>
+    byProject.get(`${thread.environmentId}:${thread.projectId}`) ?? otherThreadsKey;
+  const currentLane = current && laneFor(current);
+  const expandedKeys = projectScopeKeys.length
+    ? projectScopeKeys
+    : (lanes ?? (currentLane ? [currentLane] : []));
+  const visibleKeys = new Set<string>();
+  const alerts = new Map<string, { thread: EnvironmentThreadShell; wake: boolean }>();
+  const buckets = { working: new Set<string>(), waiting: new Set<string>() };
+  for (const thread of filterVisibleThreadListThreads(listedThreads, { delegatedUnderParent })) {
+    const key = threadShellKey(thread);
+    const project = laneFor(thread);
+    const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, visits[key]);
+    const row = { ...thread, lastVisitedAt };
+    const status = resolveThreadListRowStatus(row);
+    if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now })) continue;
+    if (
+      projectScopeKeys.length
+        ? scopedProjectKeys?.has(`${thread.environmentId}:${thread.projectId}`)
+        : !laneGroups.length || expandedKeys.includes(project)
+    ) {
+      if (status === "working" || status === "waiting") buckets[status].add(key);
+      if ((status !== "working" || working) && (status !== "waiting" || waiting))
+        visibleKeys.add(key);
+    }
+    if (key === routeRowThreadKey) continue;
+    const wokeAt = threadWokeAt(thread, { now });
+    const wake =
+      !!wokeAt &&
+      wokeAt === thread.snoozedUntil &&
+      (!lastVisitedAt || Date.parse(lastVisitedAt) < Date.parse(wokeAt));
+
+    if (wake || (status === "ready" && hasUnseenCompletion(row) && !alerts.has(project)))
+      alerts.set(project, { thread, wake });
+  }
+  function chooseClients(keys: readonly string[]) {
+    setProjectScopeKeys([]);
+    setLanes(
+      keys.filter(
+        (key) => key === otherThreadsKey || laneGroups.some((group) => group.projectKey === key),
+      ),
+    );
+  }
+
   const searchEnvironmentLabels =
     environmentLabelById.size > 1
       ? Object.fromEntries(
@@ -1381,6 +1474,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedKeysById,
     activeKeysById,
   } = useSidebarThreads({
+    activityKeys: laneGroups.length ? visibleKeys : null,
     projectScopeKey,
     scopedProjectKeys,
     serverConfigs,
@@ -1390,12 +1484,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
-    folderGroups: boringSidebarEnabled
-      ? scopedProjectGroups.length === 0
-        ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
-        : scopedProjectGroups
-      : null,
+    folderGroups:
+      boringSidebarEnabled && !laneGroups.length
+        ? scopedProjectGroups.length === 0
+          ? // An archived project keeps a folder for its active threads, below the rest.
+            [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+          : scopedProjectGroups
+        : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
   });
@@ -3550,6 +3645,100 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            {!isSearchingThreads && laneGroups.length > 0 && (
+              <div className="px-2 py-1">
+                <div
+                  data-client-grid=""
+                  className="grid max-h-[104px] gap-1 overflow-y-auto py-1"
+                  style={{ gridTemplateColumns: "repeat(auto-fill, 30px)", maxWidth: 268 }}
+                >
+                  {[...laneGroups, null].map((group) => {
+                    const key = group?.projectKey ?? otherThreadsKey;
+                    const label = group?.displayName ?? gt`Other threads`;
+                    const selected = expandedKeys.includes(key);
+                    const alert = alerts.get(key);
+                    return (
+                      <div key={key} className="relative">
+                        <button
+                          type="button"
+                          aria-pressed={selected}
+                          aria-label={label}
+                          className={cn(
+                            "flex size-[30px] items-center justify-center rounded-md",
+                            selected
+                              ? "bg-sidebar-row-active ring-1 ring-inset ring-info"
+                              : "bg-transparent grayscale opacity-35 hover:opacity-65",
+                          )}
+                          onClick={() =>
+                            chooseClients(
+                              selected
+                                ? expandedKeys.filter((k) => k !== key)
+                                : [...expandedKeys, key],
+                            )
+                          }
+                        >
+                          {group ? (
+                            <ProjectFavicon
+                              project={group}
+                              defer
+                              fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+                              className="size-5"
+                            />
+                          ) : (
+                            <FolderClosedIcon className="size-5" />
+                          )}
+                        </button>
+                        {alert && (
+                          <button
+                            type="button"
+                            className="absolute -right-1 -top-1 grid size-4 place-items-center"
+                            aria-label={label + " · " + (alert.wake ? gt`Woke` : gt`Done`)}
+                            onClick={() => {
+                              chooseClients(selected ? expandedKeys : [...expandedKeys, key]);
+                              navigateToThread(
+                                scopeThreadRef(alert.thread.environmentId, alert.thread.id),
+                              );
+                            }}
+                          >
+                            <span
+                              className={cn(
+                                "size-2 rounded-full ring-2 ring-sidebar",
+                                alert.wake ? "bg-warning" : "bg-success",
+                              )}
+                            />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex gap-2">
+                  {(["working", "waiting"] as const).map((kind) => (
+                    <button
+                      type="button"
+                      key={kind}
+                      aria-pressed={kind === "working" ? working : waiting}
+                      className={cn(
+                        "rounded-full border-2 border-dotted px-2 py-0.5 text-xs hover:bg-sidebar-row-active",
+                        kind === "working" ? "text-info" : "text-sidebar-muted-foreground",
+                        (kind === "working" ? working : waiting)
+                          ? "bg-sidebar-row-active"
+                          : "opacity-40 line-through",
+                      )}
+                      style={{ borderColor: "currentColor" }}
+                      onClick={() => {
+                        clearSelection();
+                        if (kind === "working") setWorking(!working);
+                        else setWaiting(!waiting);
+                        scrollSidebarToTop(sidebarContentRef.current);
+                      }}
+                    >
+                      {buckets[kind].size} {kind === "working" ? gt`Working` : gt`Waiting`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </SidebarGroup>
         }
       >
